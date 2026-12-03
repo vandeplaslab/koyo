@@ -50,7 +50,7 @@ dependencies = [
 # https://peps.python.org/pep-0621/#dependencies-optional-dependencies
 [project.optional-dependencies]
 df = [
-    "pandas",
+    "pandas>=2.2,<4",
 ]
 win = [
     "pylnk3; platform_system == 'Windows'",
