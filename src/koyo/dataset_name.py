@@ -186,6 +186,7 @@ class DatasetName:
     cal: str | None = None
     norm: str | None = None
     scheme: Scheme = "v2"
+    #: Legacy tokens that the v2 name drops, as spelled in the name (e.g. ``_repacked-v9``, ``_sparse``).
     dropped: tuple[str, ...] = ()
     #: Exact legacy spelling of this name. Set for legacy (and unparsed) names so that they round-trip exactly.
     legacy: str | None = None
@@ -247,13 +248,13 @@ class DatasetName:
             for pattern, kind in _LEGACY_TOKENS:
                 token_match = pattern.search(remainder)
                 if token_match and token_match.start() > 0:
-                    tokens.append((kind, token_match.groupdict().get("value")))
+                    tokens.append((kind, token_match.groupdict().get("value", token_match.group(0))))
                     remainder = remainder[: token_match.start()]
                     found_token = True
                     break
         tokens.reverse()
 
-        legacy_raw = remainder + ("_merged" if ("merged", None) in tokens else "")
+        legacy_raw = remainder + ("_merged" if any(kind == "merged" for kind, _ in tokens) else "")
         roi_match = _LEGACY_ROI.search(remainder)
         if roi_match and roi_match.start() > 0:
             base = cls(
@@ -288,7 +289,7 @@ class DatasetName:
             elif kind == "merged":
                 stem = f"{stem}-merged"
             else:
-                dropped.append(kind)
+                dropped.append(value or kind)  # the token itself, e.g. `_repacked-v9`
         dropped_tokens = tuple(dropped)
         return replace(base, stem=stem, align=align, cal=cal, norm=norm, dropped=dropped_tokens)
 

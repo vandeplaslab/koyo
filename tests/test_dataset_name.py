@@ -291,3 +291,9 @@ def test_golden_names() -> None:
             new_names[new] = folder
     # collisions are expected for some data (e.g. repacked copies); they are reported, never resolved silently
     print(f"{len(names)} names, {len(new_names)} v2 names, collisions: {collisions}")
+
+
+def test_dropped_tokens_are_recorded() -> None:
+    assert DatasetName.parse("X_roi=#0_dt=fix_repacked-v9").dropped == ("_repacked-v9",)
+    assert DatasetName.parse("X_roi=#0_sparse_opt").dropped == ("_sparse_opt",)
+    assert DatasetName.parse("X_roi=#0_mz=fix").dropped == ()
