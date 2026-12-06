@@ -9,6 +9,7 @@ from koyo.context import (
     captured_stderr,
     captured_stdout,
     disabled_gc,
+    fix_pathlib,
     hide_stdout,
     no_gc,
     noop,
@@ -44,6 +45,36 @@ def test_captured_stderr_restores_original():
     with captured_stderr():
         pass
     assert sys.stderr is original
+
+
+# ---------------------------------------------------------------------------
+# fix_pathlib
+# ---------------------------------------------------------------------------
+
+
+def test_fix_pathlib_round_trips_posix_path_pickle():
+    import pathlib
+    import pickle
+
+    payload = pickle.dumps(pathlib.PurePosixPath("a/b"))
+    original = pathlib.PosixPath
+    with fix_pathlib():
+        assert pickle.loads(payload) == pathlib.PurePosixPath("a/b")
+        if sys.platform == "win32":
+            assert pathlib.PosixPath is pathlib.WindowsPath
+        else:
+            assert pathlib.PosixPath is original
+    assert pathlib.PosixPath is original
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="PosixPath cannot be instantiated on Windows")
+def test_fix_pathlib_keeps_posix_path_unpicklable_off_windows():
+    import pathlib
+    import pickle
+
+    payload = pickle.dumps(pathlib.PosixPath("/tmp/a"))
+    with fix_pathlib():
+        assert pickle.loads(payload) == pathlib.PosixPath("/tmp/a")
 
 
 # ---------------------------------------------------------------------------

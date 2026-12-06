@@ -5,6 +5,7 @@ import io
 import os
 import pathlib
 import sys
+import typing as ty
 from contextlib import contextmanager, redirect_stdout
 
 
@@ -42,8 +43,14 @@ def captured_stderr():
 
 
 @contextmanager
-def fix_pathlib():
-    """Fix pathlib on Windows."""
+def fix_pathlib() -> ty.Iterator[None]:
+    """Allow unpickling `PosixPath` objects on Windows by temporarily mapping them to `WindowsPath`.
+
+    On other platforms this does nothing, since swapping the classes there breaks unpickling of `PosixPath`.
+    """
+    if sys.platform != "win32":
+        yield
+        return
     posix_backup = pathlib.PosixPath
     try:
         pathlib.PosixPath = pathlib.WindowsPath
