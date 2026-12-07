@@ -177,7 +177,7 @@ def renamed_parameter(
                         warnings.warn(
                             f"{fn.__qualname__}: parameter '{old}' was renamed to '{new}' (please update your call)",
                             stacklevel=2,
-                            category=UserWarning,
+                            category=DeprecationWarning,
                         )
                         warned.add(old)
 

@@ -61,7 +61,7 @@ def test_renamed_parameter_translates_and_warns():
     def target(*, new: int) -> int:
         return new * 2
 
-    with pytest.warns(UserWarning, match="renamed"):
+    with pytest.warns(DeprecationWarning, match="renamed"):
         assert target(old=5) == 10
 
     with pytest.raises(TypeError):
@@ -73,7 +73,7 @@ def test_renamed_parameter_no_second_warning_when_warn_once():
     def echo(*, new: int) -> int:
         return new
 
-    with pytest.warns(UserWarning):
+    with pytest.warns(DeprecationWarning):
         assert echo(old=1) == 1
 
     with warnings.catch_warnings():

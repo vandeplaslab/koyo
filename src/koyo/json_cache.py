@@ -45,6 +45,10 @@ class JSONCache:
     def __contains__(self, item):
         return item in self.read()
 
+    def __iter__(self) -> ty.Iterator[str]:
+        # iterate over keys like a dict; without this, Python falls back to __getitem__(0), (1), ...
+        return iter(self.read())
+
     def __delitem__(self, key: str) -> None:
         data = self.read()
         if key in data:

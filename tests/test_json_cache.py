@@ -222,3 +222,20 @@ def test_name(tmp_path):
 
 def test_repr(cache):
     assert "MyCache" in repr(cache)
+
+
+def test_iter_yields_keys(cache):
+    # without __iter__, `for k in cache` fell back to __getitem__(0) and raised KeyError
+    cache["a"] = 1
+    cache["b"] = 2
+    assert sorted(cache) == ["a", "b"]
+    assert {k for k in cache} == {"a", "b"}
+
+
+def test_iter_empty(tmp_path):
+    assert list(MyCache(tmp_path)) == []
+
+
+def test_empty_cache_is_truthy(tmp_path):
+    # no __len__ on purpose: `if reader.tags:` must keep meaning "has a cache object", not "has keys"
+    assert bool(MyCache(tmp_path)) is True
