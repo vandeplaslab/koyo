@@ -4,10 +4,12 @@ from pathlib import Path
 
 import click
 import pytest
+from click.testing import CliRunner
 
 from koyo.click import (
     BrokenCommand,
     ByteSize,
+    LazyChoice,
     Parameter,
     arg_parse_env,
     arg_parse_int_with_range_multi,
@@ -45,6 +47,28 @@ from koyo.click import (
 )
 def test_byte_size(value, expected):
     assert ByteSize().convert(value, None, None) == expected
+
+
+def test_lazy_choice_defers_and_caches():
+    calls = []
+
+    def get_choices():
+        calls.append(1)
+        return ["Alpha", "beta"]
+
+    @click.command()
+    @click.option("--name", type=LazyChoice(get_choices, case_sensitive=False))
+    def cmd(name):
+        click.echo(name)
+
+    assert not calls  # not evaluated when the command is defined
+    runner = CliRunner()
+    assert runner.invoke(cmd, ["--name", "alpha"]).output.strip() == "Alpha"
+    assert "[alpha|beta]" in runner.invoke(cmd, ["--help"]).output
+    result = runner.invoke(cmd, ["--name", "gamma"])
+    assert result.exit_code != 0
+    assert "gamma" in result.output
+    assert len(calls) == 1
 
 
 @pytest.mark.parametrize(

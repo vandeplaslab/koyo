@@ -35,6 +35,34 @@ class ByteSize(click.ParamType):
         return int(float(number) * 1024 ** ("kmgt".index(unit.lower()) + 1 if unit else 0))
 
 
+class LazyChoice(click.Choice):
+    """`click.Choice` whose options are computed on first use instead of at import time.
+
+    Use it when building the list of choices is expensive (e.g. it requires importing heavy modules), so that the
+    cost is only paid when the option is parsed or its help is rendered.
+
+    Parameters
+    ----------
+    get_choices : Callable[[], Iterable[str]]
+        Function returning the allowed values. It is called once and the result is cached.
+    case_sensitive : bool
+        Whether matching is case-sensitive.
+    """
+
+    def __init__(self, get_choices: ty.Callable[[], ty.Iterable[str]], case_sensitive: bool = True) -> None:
+        # `click.Choice.__init__` is not called because it would evaluate `choices` eagerly
+        self._get_choices = get_choices
+        self._choices: tuple[str, ...] | None = None
+        self.case_sensitive = case_sensitive
+
+    @property  # type: ignore[override]
+    def choices(self) -> tuple[str, ...]:
+        """Return the allowed values, computing them on first access."""
+        if self._choices is None:
+            self._choices = tuple(self._get_choices())
+        return self._choices
+
+
 def expand_data_dirs(input_dir: str) -> list[str]:
     """Expand a path that may contain a glob wildcard into a list of matches.
 
