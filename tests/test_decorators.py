@@ -108,3 +108,67 @@ def test_deprecated_restores_warning_filters():
         with pytest.warns(DeprecationWarning):
             assert old() == 1
         assert warnings.filters == filters
+
+
+def test_deprecated_with_context_message():
+    @deprecated(context="Use new_add instead.")
+    def old_add(value: int) -> int:
+        return value + 1
+
+    with pytest.warns(DeprecationWarning, match="old_add. Use new_add instead."):
+        assert old_add(1) == 2
+
+
+def test_deprecated_called_directly_with_context():
+    def old(value: int) -> int:
+        return value
+
+    wrapped = deprecated(old, "Gone soon.")
+    with pytest.warns(DeprecationWarning, match="Gone soon."):
+        assert wrapped(3) == 3
+
+
+def test_deprecated_class_stays_a_class():
+    @deprecated(context="Use NewThing.")
+    class OldThing:
+        def __init__(self, value: int) -> None:
+            self.value = value
+
+    class Child(OldThing):
+        pass
+
+    assert isinstance(OldThing, type)
+    with pytest.warns(DeprecationWarning, match="class .*OldThing. Use NewThing."):
+        obj = OldThing(5)
+    assert obj.value == 5
+    assert isinstance(obj, OldThing)
+    with pytest.warns(DeprecationWarning):
+        assert Child(2).value == 2
+
+
+def test_deprecated_mixin_keeps_cooperative_init():
+    calls: list[str] = []
+
+    @deprecated
+    class OldMixin:
+        def helper(self) -> int:
+            return 1
+
+    class Base:
+        def __init__(self, value: int) -> None:
+            calls.append("base")
+            self.value = value
+
+    class Other:
+        def __init__(self, value: int) -> None:
+            calls.append("other")
+            super().__init__(value)
+
+    class Combined(OldMixin, Other, Base):
+        pass
+
+    with pytest.warns(DeprecationWarning):
+        obj = Combined(4)
+    assert calls == ["other", "base"]
+    assert obj.value == 4
+    assert obj.helper() == 1
