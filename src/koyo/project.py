@@ -35,15 +35,25 @@ class ProjectBase:
     EXECUTION_KEY: ty.Literal["execution"] = "execution"
 
     def __init__(self, project_dir: PathLike, cache_dir: PathLike | None = None):
-        self.project_dir = Path(project_dir)
-        if self.project_dir.suffix != self.PROJECT_SUFFIX:
-            self.project_dir = self.project_dir.with_suffix(self.PROJECT_SUFFIX)
+        self.project_dir = self.resolve_project_dir(project_dir)
         self.project_dir.mkdir(exist_ok=True, parents=True)
         self._cache_dir = Path(cache_dir) if cache_dir is not None else None
         self._log_dir = self.project_dir / "Logs"
         self._figures_dir = self.project_dir / "Figures"
         self._results_dir = self.project_dir / "Results"
         self._config = None
+
+    @classmethod
+    def resolve_project_dir(cls, project_dir: PathLike) -> Path:
+        """Return the project directory for `project_dir`.
+
+        An existing directory that already holds the project configuration file is used as-is; any other path gets
+        `PROJECT_SUFFIX`.
+        """
+        path = Path(project_dir)
+        if path.suffix != cls.PROJECT_SUFFIX and not (path / cls.BASE_FILENAME).is_file():
+            path = path.with_suffix(cls.PROJECT_SUFFIX)
+        return path
 
     @property
     def name(self) -> str:

@@ -90,22 +90,55 @@ def retry(
     return wrapper
 
 
-def deprecated(func: ty.Callable, context: str = "") -> ty.Callable:
-    """A decorator which can be used to mark functions as deprecated.
+def _warn_deprecated(kind: str, name: str, context: str) -> None:
+    """Emit a DeprecationWarning without permanently changing the user's warning filters."""
+    with warnings.catch_warnings():
+        warnings.simplefilter("always", DeprecationWarning)
+        warnings.warn(
+            f"Call to deprecated {kind} {name}. {context}".rstrip(),
+            category=DeprecationWarning,
+            stacklevel=3,
+        )
 
-    It will result in a warning being emitted when the function is used.
+
+def deprecated(func: ty.Callable | None = None, context: str = "") -> ty.Callable:
+    """A decorator which can be used to mark functions or classes as deprecated.
+
+    It will result in a warning being emitted when the function is called or the class is instantiated. Can be used
+    bare (``@deprecated``), with a context message (``@deprecated(context="Use X instead.")``) or called directly
+    (``deprecated(func, "Use X instead.")``). Decorated classes remain classes, so subclassing and ``isinstance``
+    keep working.
+
+    Parameters
+    ----------
+    func : Callable, optional
+        Function or class to mark as deprecated.
+    context : str
+        Extra text appended to the warning message.
     """
+    if func is None:
+        return partial(deprecated, context=context)
+
+    if inspect.isclass(func):
+        cls = func
+        has_own_init = "__init__" in cls.__dict__
+        original_init = cls.__init__
+
+        @functools.wraps(original_init)
+        def __init__(self, *args: ty.Any, **kwargs: ty.Any) -> None:
+            _warn_deprecated("class", cls.__qualname__, context)
+            if has_own_init:
+                original_init(self, *args, **kwargs)
+            else:
+                # keep cooperative multiple inheritance intact for classes (e.g. mixins) without their own __init__
+                super(cls, self).__init__(*args, **kwargs)
+
+        cls.__init__ = __init__  # type: ignore[misc]
+        return cls
 
     @functools.wraps(func)
-    def new_func(*args, **kwargs):
-        # always show the warning, but restore the user's warning filters afterwards
-        with warnings.catch_warnings():
-            warnings.simplefilter("always", DeprecationWarning)
-            warnings.warn(
-                f"Call to deprecated function {func.__name__}. {context}",
-                category=DeprecationWarning,
-                stacklevel=2,
-            )
+    def new_func(*args: ty.Any, **kwargs: ty.Any) -> ty.Any:
+        _warn_deprecated("function", func.__name__, context)
         return func(*args, **kwargs)
 
     return new_func
