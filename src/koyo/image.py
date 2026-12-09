@@ -248,19 +248,7 @@ def colocalization(img_a: np.ndarray, img_b: np.ndarray) -> float:
     similarity : float
         similarity score between two images
     """
-    from scipy.ndimage import median_filter
-    from sklearn.metrics.pairwise import cosine_similarity
-
-    img_a = np.nan_to_num(img_a)
-    img_b = np.nan_to_num(img_b)
-    h, w = img_a.shape
-
-    def _preprocess(img):
-        img = img.copy().reshape((h, w))
-        img[img < np.quantile(img, 0.5)] = 0
-        return median_filter(img, (3, 3)).reshape([1, h * w])
-
-    return cosine_similarity(_preprocess(img_a), _preprocess(img_b))[0, 0]
+    return float(colocalization_matrix(np.stack([np.asarray(img_a), np.asarray(img_b)]))[0, 1])
 
 
 def colocalization_matrix(images: np.ndarray, size: tuple[int, ...] = (3, 3)) -> np.ndarray:
@@ -274,32 +262,39 @@ def colocalization_matrix(images: np.ndarray, size: tuple[int, ...] = (3, 3)) ->
     Parameters
     ----------
     images : np.ndarray
-        3D array of ion images with shape (n_images, height, width)
+        3D array of ion images with shape (n_images, height, width). Non-finite pixels are treated as zero.
     size : Tuple[int, ...]
-        size of the median filter.
+        size of the median filter. The default (3, 3) uses a numba kernel, other sizes use scipy.
 
     Returns
     -------
     similarity_matrix : np.ndarray
         colocalization similarity matrix
     """
-    from scipy.ndimage import median_filter
-    from sklearn.metrics.pairwise import pairwise_kernels
-
-    assert images.ndim == 3, "Expected 3D array."  # flat images
+    images = np.asarray(images)
+    if images.ndim != 3:
+        raise ValueError("Expected 3D array with shape (n_images, height, width).")
 
     count = images.shape[0]
     if count == 0:
-        similarity_matrix = np.ones((0, 0))
-    elif count == 1:
-        similarity_matrix = np.ones((1, 1))
+        return np.ones((0, 0))
+    if count == 1:
+        return np.ones((1, 1))
+
+    if tuple(size) == (3, 3):
+        from koyo._image_numba import prepare_colocalization_images
+
+        flat_images = prepare_colocalization_images(np.ascontiguousarray(images, dtype=np.float64))
     else:
-        h, w = images[0].shape
-        flat_images = np.vstack([i.flatten() for i in images])
-        flat_images[flat_images < np.quantile(flat_images, 0.5, axis=1, keepdims=True)] = 0
-        filtered_images = median_filter(flat_images.reshape((count, h, w)), (1, *size)).reshape((count, h * w))
-        similarity_matrix = pairwise_kernels(filtered_images, metric="cosine")
-    return similarity_matrix
+        from scipy.ndimage import median_filter
+
+        flat_images = images.reshape((count, -1)).astype(np.float64)
+        flat_images[~np.isfinite(flat_images)] = 0
+        flat_images[flat_images < np.median(flat_images, axis=1, keepdims=True)] = 0
+        flat_images = median_filter(flat_images.reshape(images.shape), (1, *size)).reshape((count, -1))
+        norms = np.linalg.norm(flat_images, axis=1, keepdims=True)
+        flat_images = np.divide(flat_images, norms, out=np.zeros_like(flat_images), where=norms > 0)
+    return np.clip(flat_images @ flat_images.T, -1.0, 1.0)
 
 
 def pearson_similarity(img_a: np.ndarray, img_b: np.ndarray, size: tuple[int, int] = (3, 3)) -> float:

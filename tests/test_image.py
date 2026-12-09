@@ -1,3 +1,5 @@
+from __future__ import annotations
+
 import numpy as np
 import pytest
 
@@ -24,7 +26,6 @@ def test_pearson_similarity(size):
 
 
 def test_colocalization_matrix_matches_pairwise():
-    pytest.importorskip("sklearn")
     from koyo.image import colocalization, colocalization_matrix
 
     rng = np.random.default_rng(0)
@@ -33,6 +34,64 @@ def test_colocalization_matrix_matches_pairwise():
     for i in range(3):
         for j in range(3):
             assert matrix[i, j] == pytest.approx(colocalization(images[i], images[j]), abs=1e-6)
+
+
+def _colocalization_reference(images: np.ndarray, size: tuple[int, int]) -> np.ndarray:
+    """Straightforward scipy implementation of ColocML used as the reference."""
+    from scipy.ndimage import median_filter
+
+    flat = []
+    for image in images:
+        image = np.where(np.isfinite(image), image, 0).astype(np.float64)
+        image[image < np.quantile(image, 0.5)] = 0
+        image = median_filter(image, size).ravel()
+        norm = np.linalg.norm(image)
+        flat.append(image / norm if norm > 0 else image)
+    flat = np.asarray(flat)
+    return flat @ flat.T
+
+
+@pytest.mark.parametrize("size", ((3, 3), (5, 5)))
+@pytest.mark.parametrize("shape", ((4, 25, 31), (3, 1, 17), (3, 2, 2)))
+@pytest.mark.parametrize("dtype", (np.float32, np.float64, np.int32))
+def test_colocalization_matrix_matches_reference(size, shape, dtype):
+    from koyo.image import colocalization_matrix
+
+    rng = np.random.default_rng(42)
+    # integers produce many ties, which exercises the median/threshold edge cases
+    images = rng.integers(0, 6, shape).astype(dtype)
+    np.testing.assert_allclose(colocalization_matrix(images, size), _colocalization_reference(images, size), atol=1e-6)
+
+
+@pytest.mark.parametrize("size", ((3, 3), (5, 5)))
+def test_colocalization_matrix_non_finite_pixels(size):
+    from koyo.image import colocalization, colocalization_matrix
+
+    rng = np.random.default_rng(1)
+    images = rng.random((3, 30, 30))
+    images[0, 5, 5] = np.nan
+    images[1, 7, 3] = np.inf
+    matrix = colocalization_matrix(images, size)
+    assert np.isfinite(matrix).all()
+    np.testing.assert_allclose(matrix, _colocalization_reference(images, size), atol=1e-6)
+    assert colocalization_matrix(images)[0, 1] == pytest.approx(colocalization(images[0], images[1]), abs=1e-6)
+
+
+def test_colocalization_matrix_edge_cases():
+    from koyo.image import colocalization_matrix
+
+    rng = np.random.default_rng(2)
+    images = rng.random((3, 10, 10))
+    images[2] = 0
+    matrix = colocalization_matrix(images)
+    assert matrix[0, 0] == pytest.approx(1.0)
+    np.testing.assert_array_equal(matrix[2], 0.0)
+    assert colocalization_matrix(np.zeros((0, 5, 5))).shape == (0, 0)
+    np.testing.assert_array_equal(colocalization_matrix(images[:1]), np.ones((1, 1)))
+    # lists of 2D images are accepted
+    np.testing.assert_allclose(colocalization_matrix(list(images)), matrix)
+    with pytest.raises(ValueError):
+        colocalization_matrix(images[0])
 
 
 def test_clip_hotspots_does_not_modify_input():
