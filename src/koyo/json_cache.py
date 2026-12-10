@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import copy
+import os
 import typing as ty
 import warnings
 from json import JSONDecodeError
@@ -12,9 +14,17 @@ from koyo.typing import PathLike
 
 
 class JSONCache:
-    """Cache that data is stored in a JSON file."""
+    """Cache that data is stored in a JSON file.
+
+    The parsed file is kept in memory and reused while the file's (mtime, size, inode) is unchanged, so a read costs
+    one `stat` instead of a full read. Writes made through this instance always invalidate it. A write by another
+    process that keeps mtime, size and inode identical (same timestamp tick on a coarse-mtime filesystem) is not seen.
+    """
 
     FILENAME: str
+    # ((st_mtime_ns, st_size, st_ino), parsed data) of the last read; class-level default so copies/unpickled
+    # instances, which skip __init__, still have it
+    _read_cache: tuple[tuple[int, int, int], dict] | None = None
 
     def __init__(self, path: PathLike):
         self._dir_path = Path(path)
@@ -159,19 +169,30 @@ class JSONCache:
         return v
 
     def read(self) -> dict:
-        """Read data."""
-        if self.exists():
+        """Read data (one `stat`; the file is only re-read when it changed since the last read)."""
+        try:
+            st = os.stat(self.path)
+        except (FileNotFoundError, NotADirectoryError):  # what `Path.exists` treats as missing
+            self._read_cache = None
+            return {}
+        signature = (st.st_mtime_ns, st.st_size, st.st_ino)
+        cached = self._read_cache
+        if cached is None or cached[0] != signature:
             try:
                 data = read_json(self.path)
-                return {k: self.format_value(v) for k, v in data.items()}
             except JSONDecodeError:
                 warnings.warn(f"Failed to read JSON file: {self.path}", stacklevel=2)
-        return {}
+                return {}
+            cached = (signature, {k: self.format_value(v) for k, v in data.items()})
+            self._read_cache = cached
+        # callers mutate the result (e.g. `update`), so never hand out the cached object itself
+        return copy.deepcopy(cached[1])
 
     def write(self, data: dict):
         """Write data to disk."""
         self._dir_path.mkdir(parents=True, exist_ok=True)
         write_json(self.path, data)
+        self._read_cache = None
 
     def save(self, path: PathLike):
         """Save a copy of the cache to another path."""
@@ -179,29 +200,32 @@ class JSONCache:
         path.parent.mkdir(parents=True, exist_ok=True)
         write_json(path, self.read())
 
+    def _read_or_set_default(self) -> dict:
+        """Read data, first calling `_set_default` when the cache file does not exist.
+
+        An existing, non-empty file costs a single `stat` (the `exists` check only runs when `read` returned nothing).
+        """
+        data = self.read()
+        if not data and not self.exists():
+            self._set_default()
+            data = self.read()
+        return data
+
     def get_key(self, key: str, default=None):
         """Read a key from the cache file, returning `default` if the key is missing."""
-        if not self.exists():
-            self._set_default()
-        return self.read().get(key, default)
+        return self._read_or_set_default().get(key, default)
 
     def read_key(self, key: str):
         """Read a key from the cache file. Raises KeyError if the key is missing."""
-        if not self.exists():
-            self._set_default()
-        return self.read()[key]
+        return self._read_or_set_default()[key]
 
     def write_key(self, key: str, value: float | str | bool):
         """Write a key to the cache file."""
-        if not self.exists():
-            self._set_default()
-        data = self.read()
+        data = self._read_or_set_default()
         data[key] = value
         self.write(data)
 
     def get_for_keys(self, keys: list[str], default: ty.Any = None) -> dict[str, ty.Any]:
         """Get values for specified keys (the cache file is read only once)."""
-        if not self.exists():
-            self._set_default()
-        data = self.read()
+        data = self._read_or_set_default()
         return {k: data.get(k, default) for k in keys}
